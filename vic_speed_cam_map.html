@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vic Speed Cameras</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:system-ui,sans-serif;background:#1a1a2e;color:#eee;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100vh}
+#topbar{background:#16213e;padding:6px 10px;display:flex;align-items:center;gap:6px;z-index:1000;border-bottom:1px solid #0f3460;flex-wrap:wrap}
+#topbar h1{font-size:13px;font-weight:700;color:#e94560;white-space:nowrap}
+#search-box{flex:1;min-width:110px;padding:5px 8px;border-radius:6px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:12px}
+#search-box::placeholder{color:#888}
+.tb-btn{padding:5px 9px;border-radius:6px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:11px;cursor:pointer;white-space:nowrap}
+.tb-btn:hover{background:#1a4a7a}
+#gps-btn{background:#e94560;border-color:#e94560;color:#fff}
+#gps-btn.active{background:#27ae60;border-color:#27ae60}
+#prog-wrap{background:#16213e;padding:5px 12px;display:none;border-bottom:1px solid #0f3460}
+#prog-bar-bg{background:#0f3460;border-radius:4px;height:6px;overflow:hidden}
+#prog-bar{height:100%;background:#e94560;width:0%;transition:width 0.3s}
+#prog-label{font-size:11px;color:#aaa;margin-top:3px}
+#map{flex:1;z-index:1}
+#region-panel{position:absolute;top:52px;left:10px;z-index:1000;background:rgba(22,33,62,0.97);border:1px solid #0f3460;border-radius:8px;padding:10px;width:190px;max-height:calc(100vh - 110px);overflow-y:auto;display:none}
+#region-panel h3{font-size:11px;color:#e94560;margin-bottom:7px;text-transform:uppercase;letter-spacing:.5px}
+.rbtn{display:flex;align-items:center;justify-content:space-between;width:100%;padding:5px 7px;margin-bottom:3px;border-radius:5px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:11px;cursor:pointer;text-align:left}
+.rbtn:hover{background:#1a4a7a}
+.rbtn.loaded{border-color:#27ae60}
+.rbtn.loading{border-color:#f39c12}
+.rstatus{font-size:10px;color:#27ae60;min-width:14px;text-align:right}
+.rbtn.loading .rstatus{color:#f39c12}
+#hud{position:absolute;bottom:14px;right:10px;z-index:1000;background:rgba(22,33,62,0.95);border:1px solid #0f3460;border-radius:8px;padding:10px 12px;min-width:170px;font-size:12px}
+#hud-spd{font-size:28px;font-weight:700;color:#e94560;line-height:1}
+#hud-unit{font-size:10px;color:#888;margin-bottom:5px}
+#hud-near{color:#ccc;line-height:1.6;font-size:11px;min-height:48px}
+#hud-adist{margin-top:7px;border-top:1px solid #0f3460;padding-top:7px;font-size:11px;color:#aaa}
+#adist-slider{width:100%;margin-top:3px;accent-color:#e94560}
+#alert-box{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2000;background:#e94560;color:#fff;padding:14px 20px;border-radius:10px;font-size:14px;font-weight:600;display:none;text-align:center;pointer-events:none;white-space:pre-line;line-height:1.5;box-shadow:0 4px 20px rgba(0,0,0,.6)}
+#edit-panel{position:absolute;bottom:14px;left:10px;z-index:1000;background:rgba(22,33,62,0.97);border:1px solid #0f3460;border-radius:8px;padding:10px;min-width:165px;display:none}
+#edit-panel h4{color:#e94560;margin-bottom:5px;font-size:12px}
+#edit-info{color:#ccc;font-size:11px;margin-bottom:7px;line-height:1.4}
+.ebtn{padding:4px 9px;border-radius:5px;border:none;cursor:pointer;font-size:11px;margin:2px}
+.ebtn.save{background:#27ae60;color:#fff}
+.ebtn.cancel{background:#555;color:#fff}
+.ebtn.reset{background:#e94560;color:#fff}
+#edits-panel{position:absolute;top:52px;right:10px;z-index:1000;background:rgba(22,33,62,0.97);border:1px solid #0f3460;border-radius:8px;padding:10px;width:210px;max-height:calc(100vh - 110px);overflow-y:auto;display:none}
+#edits-panel h3{font-size:11px;color:#27ae60;margin-bottom:7px;text-transform:uppercase;letter-spacing:.5px}
+.eitem{padding:5px 0;border-bottom:1px solid #0f3460;font-size:11px;color:#ccc;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.edel{background:#e94560;border:none;color:#fff;border-radius:4px;padding:2px 6px;font-size:10px;cursor:pointer;flex-shrink:0}
+#upd-panel{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:1000;background:rgba(22,33,62,0.97);border:1px solid #f39c12;border-radius:8px;padding:12px;width:270px;display:none;font-size:12px;text-align:center}
+#upd-panel h4{color:#f39c12;margin-bottom:6px}
+#upd-msg{color:#ccc;margin-bottom:8px;line-height:1.5;word-break:break-all}
+#toast{position:absolute;bottom:75px;left:50%;transform:translateX(-50%);z-index:3000;background:rgba(22,33,62,.97);border:1px solid #0f3460;border-radius:6px;padding:7px 14px;font-size:12px;color:#eee;white-space:nowrap;pointer-events:none;transition:opacity .4s;opacity:0}
+.leaflet-popup-content-wrapper{background:#16213e!important;color:#eee!important;border:1px solid #0f3460!important}
+.leaflet-popup-tip{background:#16213e!important}
+.leaflet-popup-content{margin:9px 11px!important}
+.ptitle{font-weight:600;font-size:13px;color:#e94560;margin-bottom:3px}
+.pinfo{font-size:11px;color:#ccc;line-height:1.5}
+.pspeed{display:inline-block;background:#e94560;color:#fff;border-radius:4px;padding:2px 7px;font-size:12px;font-weight:700;margin-top:4px}
+.pedited{display:inline-block;background:#27ae60;color:#fff;border-radius:4px;padding:2px 6px;font-size:10px;margin-top:4px;margin-left:3px}
+.pbtn{margin-top:6px;padding:3px 9px;border-radius:4px;border:none;background:#e94560;color:#fff;font-size:11px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <h1>🚦 Vic Speed Cameras</h1>
+    <input id="search-box" type="text" placeholder="Search suburb or road..." autocomplete="off"/>
+    <button id="gps-btn" class="tb-btn" onclick="toggleGPS()">Enable GPS</button>
+    <button class="tb-btn" onclick="togglePanel('region-panel')">Regions</button>
+    <button class="tb-btn" onclick="openEdits()">My Edits</button>
+    <button class="tb-btn" onclick="exportEdits()">Export</button>
+    <label class="tb-btn" style="cursor:pointer">Import<input id="imp" type="file" accept=".json" style="display:none" onchange="importEdits(event)"/></label>
+    <button class="tb-btn" onclick="checkUpdates()">Updates</button>
+  </div>
+  <div id="prog-wrap">
+    <div id="prog-bar-bg"><div id="prog-bar"></div></div>
+    <div id="prog-label">Loading...</div>
+  </div>
+  <div id="map"></div>
+
+  <div id="region-panel">
+    <h3>Regions <span style="color:#666;font-size:9px;font-weight:400">tap to load</span></h3>
+    <div id="rlist"></div>
+    <button onclick="loadAll()" style="width:100%;margin-top:5px;padding:5px;border-radius:5px;border:none;background:#e94560;color:#fff;font-size:11px;cursor:pointer">Load All Regions</button>
+    <button onclick="clearCache()" style="width:100%;margin-top:3px;padding:4px;border-radius:5px;border:none;background:#333;color:#aaa;font-size:10px;cursor:pointer">Clear Cache</button>
+  </div>
+
+  <div id="hud">
+    <div id="hud-spd">--</div>
+    <div id="hud-unit">km/h</div>
+    <div id="hud-near">GPS not active</div>
+    <div id="hud-adist">
+      Alert: <span id="adist-val">300</span>m
+      <input type="range" id="adist-slider" min="100" max="2000" step="50" value="300" oninput="setAlertDist(this.value)"/>
+    </div>
+  </div>
+
+  <div id="alert-box"></div>
+  <div id="toast"></div>
+
+  <div id="edit-panel">
+    <h4>✏️ Editing pin</h4>
+    <div id="edit-info"></div>
+    <button class="ebtn save" onclick="saveEdit()">✓ Save</button>
+    <button class="ebtn cancel" onclick="cancelEdit()">✕ Cancel</button>
+    <button class="ebtn reset" onclick="resetEdit()">↺ Reset</button>
+  </div>
+
+  <div id="edits-panel">
+    <h3>My edits</h3>
+    <div id="elist"></div>
+    <div style="margin-top:7px;display:flex;gap:5px">
+      <button class="tb-btn" onclick="exportEdits()" style="flex:1;font-size:10px">Export</button>
+      <button class="tb-btn" onclick="togglePanel('edits-panel')" style="flex:1;font-size:10px">Close</button>
+    </div>
+  </div>
+
+  <div id="upd-panel">
+    <h4>🔄 Update Checker</h4>
+    <div id="upd-msg"></div>
+    <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap">
+      <button id="upd-apply" class="tb-btn" style="display:none;background:#27ae60;border-color:#27ae60;color:#fff" onclick="applyUpdate()">Apply Update</button>
+      <button class="tb-btn" onclick="togglePanel('upd-panel')">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// ── CORS proxies — tried in order until one works ──────────────────────────
+const PROXIES=[
+  url=>`https://corsproxy.io/?${encodeURIComponent(url)}`,
+  url=>`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+  url=>`https://thingproxy.freeboard.io/fetch/${url}`
+];
+
+async function proxyFetch(url,opts={}){
+  let lastErr;
+  for(const px of PROXIES){
+    try{
+      const r=await fetch(px(url),opts);
+      if(r.ok)return r;
+    }catch(e){lastErr=e;}
+  }
+  throw lastErr||new Error('All proxies failed');
+}
+
+// Nominatim doesn't need a proxy — it has open CORS headers
+async function nomFetch(url){
+  try{return await fetch(url);}
+  catch{return await proxyFetch(url);}
+}
+
+// ── Config ─────────────────────────────────────────────────────────────────
+const XLSX_URL='https://www.vic.gov.au/sites/default/files/2026-06/Mobile-Camera-Locations-June-2026_V2.xlsx';
+const VIC_URL='https://www.vic.gov.au/approved-mobile-camera-locations';
+const NOM='https://nominatim.openstreetmap.org/search';
+const SP='vic4_';const EK='vic_edits2';const MK='vic_meta2';
+
+const REGIONS=[
+  {id:'metro',    name:'Melbourne Metro',        bbox:[-38.18,144.59,-37.55,145.35],color:'#e94560'},
+  {id:'mornington',name:'Mornington Peninsula',  bbox:[-38.55,144.9,-38.1,145.45], color:'#f39c12'},
+  {id:'yarra',   name:'Yarra Ranges & Dandenong',bbox:[-38.2,145.3,-37.6,145.9],   color:'#8e44ad'},
+  {id:'geelong', name:'Geelong & Surf Coast',    bbox:[-38.6,143.8,-37.9,144.7],   color:'#16a085'},
+  {id:'ballarat',name:'Ballarat & Highlands',    bbox:[-37.9,143.2,-37.2,144.2],   color:'#2980b9'},
+  {id:'bendigo', name:'Bendigo & Loddon',        bbox:[-37.2,143.5,-36.2,144.6],   color:'#27ae60'},
+  {id:'gippsland',name:'Gippsland',              bbox:[-38.9,145.5,-37.4,148.0],   color:'#d35400'},
+  {id:'hume',    name:'Hume & North East',       bbox:[-37.2,144.5,-36.0,147.5],   color:'#c0392b'},
+  {id:'wimmera', name:'Wimmera & Mallee',        bbox:[-36.5,140.9,-35.0,143.5],   color:'#7f8c8d'},
+  {id:'barwon',  name:'Barwon South West',       bbox:[-38.7,141.5,-37.5,143.5],   color:'#1abc9c'}
+];
+
+let map,uMarker,uArrow,uCircle,clusters={},allCams=[],edits={},mmap={};
+let editMarker=null,editCam=null,editOrigLL=null,editRegionId=null;
+let gpsId=null,alertDist=300,alertCD={},pendingUrl=null;
+
+// ── Init ───────────────────────────────────────────────────────────────────
+function init(){
+  map=L.map('map',{zoomControl:true,attributionControl:false}).setView([-37.8136,144.9631],10);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}).addTo(map);
+  REGIONS.forEach(r=>{
+    clusters[r.id]=L.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}).addTo(map);
+  });
+  map.on('click',()=>['region-panel','edits-panel','upd-panel'].forEach(id=>document.getElementById(id).style.display='none'));
+  try{edits=JSON.parse(localStorage.getItem(EK)||'{}');}catch{edits={};}
+  buildRegionPanel();
+  setupSearch();
+  loadCached();
+}
+
+function loadCached(){
+  let any=false;
+  REGIONS.forEach(r=>{
+    const d=getCache(r.id);
+    if(d&&d.length){addToMap(d,r.id);allCams=[...allCams,...d];any=true;}
+  });
+  if(!any){
+    document.getElementById('region-panel').style.display='block';
+    toast('Welcome! Select a region to start loading camera locations.');
+  }
+}
+
+// ── Storage helpers ────────────────────────────────────────────────────────
+function getCache(id){try{const d=localStorage.getItem(SP+id);return d?JSON.parse(d):null;}catch{return null;}}
+function setCache(id,data){try{localStorage.setItem(SP+id,JSON.stringify(data));}catch(e){console.warn('Storage full',e);}}
+function saveEdits(){try{localStorage.setItem(EK,JSON.stringify(edits));}catch{}}
+function ck(c){return`${c.road}|${c.suburb}`;}
+
+// ── Region panel ───────────────────────────────────────────────────────────
+function buildRegionPanel(){
+  const el=document.getElementById('rlist');el.innerHTML='';
+  REGIONS.forEach(r=>{
+    const d=getCache(r.id);
+    const b=document.createElement('button');
+    b.className='rbtn'+(d&&d.length?' loaded':'');
+    b.id='rb-'+r.id;
+    b.innerHTML=`<span>${r.name}</span><span class="rstatus">${d&&d.length?'✓ '+d.length:'–'}</span>`;
+    b.onclick=()=>loadRegion(r.id);
+    el.appendChild(b);
+  });
+}
+
+function togglePanel(id){
+  const el=document.getElementById(id);
+  el.style.display=el.style.display==='block'?'none':'block';
+}
+
+// ── Edits panel ────────────────────────────────────────────────────────────
+function openEdits(){
+  const el=document.getElementById('edits-panel');
+  const keys=Object.keys(edits);
+  const list=document.getElementById('elist');
+  if(!keys.length){
+    list.innerHTML='<div style="color:#888;font-size:11px">No edits yet.<br>Right-click any pin to edit.</div>';
+  }else{
+    list.innerHTML=keys.map(k=>{
+      const p=k.split('|');
+      return`<div class="eitem"><span>${p[0]||'?'}<br><span style="color:#888">${p[1]||''}</span></span><button class="edel" onclick="delEdit('${k.replace(/'/g,"\\'")}')">del</button></div>`;
+    }).join('');
+  }
+  el.style.display='block';
+}
+
+function delEdit(key){
+  delete edits[key];saveEdits();
+  const e=mmap[key];if(e)refreshPin(e.cam,e.rid);
+  openEdits();
+}
+
+// ── Map pins ───────────────────────────────────────────────────────────────
+function addToMap(cams,rid){
+  const region=REGIONS.find(r=>r.id===rid)||REGIONS[0];
+  const grp=clusters[rid]||clusters['metro'];
+  cams.forEach(cam=>{
+    if(!cam.lat||!cam.lng)return;
+    if(mmap[ck(cam)])return;
+    const ed=edits[ck(cam)];
+    cam._m=makePin(cam,ed?ed.lat:cam.lat,ed?ed.lng:cam.lng,!!ed,region.color,rid);
+    grp.addLayer(cam._m);
+    mmap[ck(cam)]={cam,rid};
+  });
+}
+
+function makePin(cam,lat,lng,isEd,color,rid){
+  const c=isEd?'#27ae60':color;
+  const icon=L.divIcon({
+    className:'',
+    html:`<div style="width:11px;height:11px;border-radius:50%;background:${c};border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.6)"></div>`,
+    iconSize:[11,11],iconAnchor:[5,5]
+  });
+  const m=L.marker([lat,lng],{icon,draggable:false});
+  m.bindPopup(popupHTML(cam,isEd),{maxWidth:220});
+  m.on('contextmenu',e=>{L.DomEvent.stopPropagation(e);map.closePopup();startEdit(cam,m,rid);});
+  return m;
+}
+
+function popupHTML(cam,isEd){
+  const sp=cam.speed?`<div class="pspeed">${cam.speed} km/h</div>`:'';
+  const ed=isEd?`<span class="pedited">✓ Edited</span>`:'';
+  const k=ck(cam).replace(/'/g,"\\'");
+  return`<div class="ptitle">${cam.road||'Unknown Road'}</div><div class="pinfo">${[cam.suburb,cam.lga].filter(Boolean).join(' · ')}</div>${sp}${ed}<br><button class="pbtn" onclick="window._editKey('${k}')">✏️ Edit location</button>`;
+}
+
+window._editKey=k=>{map.closePopup();const e=mmap[k];if(e)startEdit(e.cam,e.cam._m,e.rid);};
+
+function refreshPin(cam,rid){
+  const grp=clusters[rid]||clusters['metro'];
+  if(cam._m)grp.removeLayer(cam._m);
+  const region=REGIONS.find(r=>r.id===rid)||REGIONS[0];
+  const ed=edits[ck(cam)];
+  cam._m=makePin(cam,ed?ed.lat:cam.lat,ed?ed.lng:cam.lng,!!ed,region.color,rid);
+  grp.addLayer(cam._m);
+  mmap[ck(cam)]={cam,rid};
+}
+
+// ── Pin editing ────────────────────────────────────────────────────────────
+function startEdit(cam,m,rid){
+  if(editMarker)cancelEdit();
+  editMarker=m;editCam=cam;editOrigLL=m.getLatLng();editRegionId=rid;
+  m.setIcon(L.divIcon({
+    className:'',
+    html:`<div style="width:18px;height:18px;border-radius:50%;background:#f39c12;border:3px solid #fff;box-shadow:0 0 8px rgba(243,156,18,.8)"></div>`,
+    iconSize:[18,18],iconAnchor:[9,9]
+  }));
+  m.dragging.enable();
+  map.setView(m.getLatLng(),17);
+  document.getElementById('edit-info').innerHTML=`<strong style="color:#eee">${cam.road||'Unknown'}</strong><br>${cam.suburb||''}<br><span style="color:#f39c12;font-size:10px">Drag pin to correct position</span>`;
+  document.getElementById('edit-panel').style.display='block';
+}
+
+function saveEdit(){
+  if(!editMarker||!editCam)return;
+  const ll=editMarker.getLatLng();
+  edits[ck(editCam)]={lat:ll.lat,lng:ll.lng};
+  saveEdits();
+  editMarker.dragging.disable();
+  editMarker.setIcon(L.divIcon({
+    className:'',
+    html:`<div style="width:11px;height:11px;border-radius:50%;background:#27ae60;border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.6)"></div>`,
+    iconSize:[11,11],iconAnchor:[5,5]
+  }));
+  editMarker.setPopupContent(popupHTML(editCam,true));
+  editMarker=null;editCam=null;editOrigLL=null;editRegionId=null;
+  document.getElementById('edit-panel').style.display='none';
+  toast('Pin saved ✓');
+}
+
+function cancelEdit(){
+  if(!editMarker)return;
+  editMarker.setLatLng(editOrigLL);
+  editMarker.dragging.disable();
+  const ed=edits[ck(editCam)];
+  const c=ed?'#27ae60':(REGIONS.find(r=>r.id===editRegionId)||REGIONS[0]).color;
+  editMarker.setIcon(L.divIcon({
+    className:'',
+    html:`<div style="width:11px;height:11px;border-radius:50%;background:${c};border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.6)"></div>`,
+    iconSize:[11,11],iconAnchor:[5,5]
+  }));
+  editMarker=null;editCam=null;editOrigLL=null;editRegionId=null;
+  document.getElementById('edit-panel').style.display='none';
+}
+
+function resetEdit(){
+  if(!editCam)return;
+  delete edits[ck(editCam)];saveEdits();
+  cancelEdit();toast('Reset to original position');
+}
+
+// ── Import / Export ────────────────────────────────────────────────────────
+function exportEdits(){
+  const b=new Blob([JSON.stringify(edits,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(b);
+  a.download=`vic_edits_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+}
+
+function importEdits(e){
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=ev=>{
+    try{
+      const d=JSON.parse(ev.target.result);
+      edits={...edits,...d};saveEdits();
+      Object.keys(d).forEach(k=>{const en=mmap[k];if(en)refreshPin(en.cam,en.rid);});
+      toast(`Imported ${Object.keys(d).length} edits`);
+    }catch{toast('Invalid file — make sure it is a JSON edits export.');}
+  };
+  r.readAsText(f);e.target.value='';
+}
+
+// ── Search ─────────────────────────────────────────────────────────────────
+function setupSearch(){
+  let t;
+  document.getElementById('search-box').addEventListener('input',e=>{
+    clearTimeout(t);t=setTimeout(()=>{
+      const q=e.target.value.toLowerCase().trim();
+      if(q.length<2)return;
+      const m=allCams.find(c=>(c.road||'').toLowerCase().includes(q)||(c.suburb||'').toLowerCase().includes(q));
+      if(m&&m.lat){map.setView([m.lat,m.lng],16);setTimeout(()=>m._m&&m._m.openPopup(),300);}
+    },400);
+  });
+}
+
+// ── GPS & HUD ──────────────────────────────────────────────────────────────
+function setAlertDist(v){
+  alertDist=parseInt(v);
+  document.getElementById('adist-val').textContent=v;
+  if(uCircle)uCircle.setRadius(alertDist);
+}
+
+function toggleGPS(){
+  if(gpsId){
+    navigator.geolocation.clearWatch(gpsId);gpsId=null;
+    [uMarker,uArrow,uCircle].forEach(l=>{if(l&&map.hasLayer(l))map.removeLayer(l);});
+    uMarker=uArrow=uCircle=null;
+    document.getElementById('gps-btn').textContent='Enable GPS';
+    document.getElementById('gps-btn').className='tb-btn';
+    document.getElementById('hud-spd').textContent='--';
+    document.getElementById('hud-near').textContent='GPS not active';
+  }else{
+    if(!navigator.geolocation){toast('GPS not supported in this browser');return;}
+    document.getElementById('gps-btn').textContent='Locating...';
+    gpsId=navigator.geolocation.watchPosition(onPos,e=>toast('GPS error: '+e.message),{enableHighAccuracy:true,maximumAge:1500,timeout:15000});
+  }
+}
+
+function onPos(pos){
+  const{latitude:lat,longitude:lng,speed,heading}=pos.coords;
+  const spd=speed!=null?Math.round(speed*3.6):null;
+  document.getElementById('hud-spd').textContent=spd!=null?spd:'--';
+  document.getElementById('gps-btn').textContent='GPS Active';
+  document.getElementById('gps-btn').className='tb-btn active';
+  if(!uMarker){
+    uCircle=L.circle([lat,lng],{radius:alertDist,color:'#3498db',fillColor:'#3498db',fillOpacity:0.06,weight:1,dashArray:'4'}).addTo(map);
+    uMarker=L.circleMarker([lat,lng],{radius:8,fillColor:'#3498db',color:'#fff',weight:2,fillOpacity:1,zIndexOffset:1000}).addTo(map);
+    uArrow=L.marker([lat,lng],{icon:L.divIcon({className:'',html:arrowSVG(heading),iconSize:[24,24],iconAnchor:[12,12]}),zIndexOffset:999}).addTo(map);
+    map.setView([lat,lng],15);
+  }else{
+    uMarker.setLatLng([lat,lng]);
+    uCircle.setLatLng([lat,lng]);
+    uCircle.setRadius(alertDist);
+    uArrow.setLatLng([lat,lng]);
+    uArrow.setIcon(L.divIcon({className:'',html:arrowSVG(heading),iconSize:[24,24],iconAnchor:[12,12]}));
+  }
+  proximity(lat,lng);
+}
+
+function arrowSVG(h){
+  const r=h!=null?h:0;
+  return`<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" style="transform:rotate(${r}deg)"><polygon points="12,2 19,20 12,15 5,20" fill="#3498db" stroke="#fff" stroke-width="1.5"/></svg>`;
+}
+
+function proximity(lat,lng){
+  let near=null,dist=Infinity;
+  allCams.forEach(c=>{
+    if(!c.lat||!c.lng)return;
+    const ed=edits[ck(c)];
+    const d=hav(lat,lng,ed?ed.lat:c.lat,ed?ed.lng:c.lng);
+    if(d<dist){dist=d;near=c;}
+  });
+  if(near){
+    const dm=Math.round(dist);
+    const sp=near.speed?` · ${near.speed} km/h`:'';
+    document.getElementById('hud-near').innerHTML=`<span style="color:#e94560">▲</span> ${near.road||'?'}<br><span style="color:#888">${near.suburb||''}${sp}</span><br><span style="color:#f39c12;font-weight:600">${dm}m</span>`;
+    if(dist<=alertDist){
+      const k=ck(near),now=Date.now();
+      if(!alertCD[k]||now-alertCD[k]>25000){
+        alertCD[k]=now;
+        showAlert(`⚠️ Camera ahead!\n${near.road||''}${near.speed?' · '+near.speed+' km/h':''}\n${dm}m`);
+        beep(dist<100?3:2);
+      }
+    }
+  }else{
+    document.getElementById('hud-near').textContent='No cameras loaded nearby';
+  }
+}
+
+function showAlert(msg){
+  const el=document.getElementById('alert-box');
+  el.textContent=msg;el.style.display='block';
+  clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',4500);
+}
+
+function beep(n=2){
+  try{
+    const ctx=new(window.AudioContext||window.webkitAudioContext)();
+    for(let i=0;i<n;i++){
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.connect(g);g.connect(ctx.destination);
+      o.frequency.value=i===0?1046:880;
+      const t=ctx.currentTime+i*0.22;
+      g.gain.setValueAtTime(0.35,t);
+      g.gain.exponentialRampToValueAtTime(0.001,t+0.18);
+      o.start(t);o.stop(t+0.2);
+    }
+  }catch{}
+}
+
+function hav(a,b,c,d){
+  const R=6371000,dL=(c-a)*Math.PI/180,dN=(d-b)*Math.PI/180;
+  const x=Math.sin(dL/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dN/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+
+// ── Geocoding ──────────────────────────────────────────────────────────────
+async function loadRegion(id){
+  const d=getCache(id);
+  if(d&&d.length){
+    addToMap(d,id);
+    d.forEach(c=>{if(!mmap[ck(c)])allCams.push(c);});
+    const b=document.getElementById('rb-'+id);
+    if(b){b.className='rbtn loaded';b.querySelector('.rstatus').textContent='✓ '+d.length;}
+    toast(`${REGIONS.find(r=>r.id===id).name}: ${d.length} cameras loaded`);
+    return;
+  }
+  await geocodeRegion(id);
+}
+
+async function loadAll(){
+  document.getElementById('region-panel').style.display='none';
+  for(const r of REGIONS){
+    if(!getCache(r.id)||!getCache(r.id).length)await geocodeRegion(r.id);
+  }
+  toast('All regions loaded!');
+}
+
+async function ensureRawRows(){
+  if(window._raw)return true;
+  showProg(true);setProg(0,'Downloading Excel from vic.gov.au...');
+  try{
+    const resp=await proxyFetch(XLSX_URL);
+    const buf=await resp.arrayBuffer();
+    setProg(15,'Parsing spreadsheet...');
+    const wb=XLSX.read(buf,{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
+    if(!rows.length){toast('Spreadsheet appears empty — try again.');showProg(false);return false;}
+    const cols=Object.keys(rows[0]);
+    const rC=cols.find(c=>/road|street|location|address/i.test(c))||cols[0];
+    const sC=cols.find(c=>/suburb|town|city|locality/i.test(c))||cols[1];
+    const spC=cols.find(c=>/speed|limit|km/i.test(c))||'';
+    const lC=cols.find(c=>/lga|council|municipality/i.test(c))||'';
+    window._raw=rows.map(r=>({
+      road:String(r[rC]||'').trim(),
+      suburb:String(r[sC]||'').trim(),
+      speed:String(r[spC]||'').trim(),
+      lga:String(r[lC]||'').trim()
+    })).filter(r=>r.road||r.suburb);
+    setProg(20,`Found ${window._raw.length} locations. Starting geocoding...`);
+    return true;
+  }catch(e){
+    toast('Download failed — check your internet connection and try again.');
+    console.error(e);showProg(false);return false;
+  }
+}
+
+async function geocodeRegion(id){
+  if(!await ensureRawRows())return;
+  const region=REGIONS.find(r=>r.id===id);
+  const b=document.getElementById('rb-'+id);
+  if(b)b.className='rbtn loading';
+  showProg(true);
+  const rows=window._raw;
+  const out=[];
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i];
+    if(row._done)continue;
+    const q=`${row.road}${row.suburb?', '+row.suburb:''}, Victoria, Australia`;
+    setProg(Math.round((i/rows.length)*100),`Geocoding ${i+1}/${rows.length}: ${row.suburb||row.road}`);
+    try{
+      const res=await nomFetch(`${NOM}?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=au`);
+      const data=await res.json();
+      if(data&&data[0]){
+        const lat=parseFloat(data[0].lat),lng=parseFloat(data[0].lon);
+        if(lat>=region.bbox[0]&&lat<=region.bbox[2]&&lng>=region.bbox[1]&&lng<=region.bbox[3]){
+          row._done=true;
+          out.push({road:row.road,suburb:row.suburb,speed:row.speed,lga:row.lga,lat,lng});
+        }
+      }
+    }catch(e){console.warn('Geocode error',e);}
+    await sleep(1050);
+  }
+  setCache(id,out);
+  addToMap(out,id);
+  out.forEach(c=>{if(!mmap[ck(c)])allCams.push(c);});
+  if(b){b.className='rbtn loaded';b.querySelector('.rstatus').textContent='✓ '+out.length;}
+  setProg(100,`${region.name}: ${out.length} cameras loaded`);
+  setTimeout(()=>showProg(false),2500);
+}
+
+// ── Update checker ─────────────────────────────────────────────────────────
+async function checkUpdates(){
+  togglePanel('upd-panel');
+  const msg=document.getElementById('upd-msg');
+  msg.textContent='Checking vic.gov.au for new data...';
+  document.getElementById('upd-apply').style.display='none';
+  try{
+    const html=await(await proxyFetch(VIC_URL)).text();
+    const m=html.match(/href="([^"]+\.xlsx)"/i);
+    if(!m){msg.textContent='Could not find the data file on the page. Try again later.';return;}
+    const newUrl='https://www.vic.gov.au'+m[1];
+    const meta=JSON.parse(localStorage.getItem(MK)||'{}');
+    if(newUrl===meta.lastUrl){
+      msg.innerHTML=`✓ Already up to date.<br><br><span style="color:#888;font-size:10px">${newUrl.split('/').pop()}</span>`;
+    }else{
+      msg.innerHTML=`🆕 New file found!<br><br><span style="color:#f39c12">${newUrl.split('/').pop()}</span><br><br>Tap Apply to reload all camera data.<br>Your pin edits will be kept.`;
+      pendingUrl=newUrl;
+      document.getElementById('upd-apply').style.display='inline-block';
+    }
+  }catch(e){msg.textContent='Error checking for updates. Make sure you are connected to the internet.';console.error(e);}
+}
+
+function applyUpdate(){
+  const meta=JSON.parse(localStorage.getItem(MK)||'{}');
+  meta.lastUrl=pendingUrl;
+  localStorage.setItem(MK,JSON.stringify(meta));
+  REGIONS.forEach(r=>localStorage.removeItem(SP+r.id));
+  window._raw=null;allCams=[];
+  REGIONS.forEach(r=>clusters[r.id].clearLayers());
+  Object.keys(mmap).forEach(k=>delete mmap[k]);
+  togglePanel('upd-panel');
+  buildRegionPanel();
+  toast('Cache cleared. Select regions to reload with new data.');
+}
+
+function clearCache(){
+  if(!confirm('Clear all cached camera data? Your pin edits will be kept.'))return;
+  REGIONS.forEach(r=>localStorage.removeItem(SP+r.id));
+  window._raw=null;allCams=[];
+  REGIONS.forEach(r=>clusters[r.id].clearLayers());
+  Object.keys(mmap).forEach(k=>delete mmap[k]);
+  buildRegionPanel();toast('Cache cleared.');
+}
+
+// ── Utilities ──────────────────────────────────────────────────────────────
+function setProg(pct,label){
+  document.getElementById('prog-bar').style.width=pct+'%';
+  document.getElementById('prog-label').textContent=label;
+}
+function showProg(show){document.getElementById('prog-wrap').style.display=show?'block':'none';}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+
+let toastT;
+function toast(msg){
+  const el=document.getElementById('toast');
+  el.textContent=msg;el.style.opacity='1';
+  clearTimeout(toastT);toastT=setTimeout(()=>el.style.opacity='0',3500);
+}
+
+window.addEventListener('load',init);
+</script>
+</body>
+</html>
