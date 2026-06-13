@@ -1,0 +1,5 @@
+# Local build artifacts for regenerating the bundled camera coordinates
+_data/
+
+# Machine-specific local preview config
+.claude/
