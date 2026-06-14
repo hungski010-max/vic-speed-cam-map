@@ -16,6 +16,15 @@ html,body{height:100%;font-family:system-ui,sans-serif;background:#1a1a2e;color:
 #topbar h1{font-size:13px;font-weight:700;color:#e94560;white-space:nowrap}
 #search-box{flex:1;min-width:110px;padding:5px 8px;border-radius:6px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:12px}
 #search-box::placeholder{color:#888}
+#search-results{position:absolute;top:46px;left:8px;width:calc(100% - 16px);max-width:460px;z-index:1500;background:rgba(22,33,62,0.98);border:1px solid #0f3460;border-radius:8px;max-height:55vh;overflow-y:auto;display:none;box-shadow:0 6px 24px rgba(0,0,0,.55)}
+.sr-head{padding:5px 10px;background:#0f3460;color:#e94560;font-size:10px;text-transform:uppercase;letter-spacing:.5px;position:sticky;top:0}
+.sr-item{padding:7px 10px;border-bottom:1px solid #0f3460;cursor:pointer;font-size:12px;color:#eee;display:flex;gap:8px;align-items:baseline}
+.sr-item:hover{background:#1a4a7a}
+.sr-num{color:#e94560;font-weight:700;min-width:42px;flex-shrink:0}
+.sr-road{font-weight:600}
+.sr-sub{color:#888;font-size:11px}
+.sr-reg{margin-left:auto;color:#777;font-size:10px;text-transform:uppercase;white-space:nowrap;flex-shrink:0}
+.sr-more{padding:8px 10px;color:#888;font-size:11px;text-align:center}
 .tb-btn{padding:5px 9px;border-radius:6px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:11px;cursor:pointer;white-space:nowrap}
 .tb-btn:hover{background:#1a4a7a}
 #gps-btn{background:#e94560;border-color:#e94560;color:#fff}
@@ -69,7 +78,7 @@ html,body{height:100%;font-family:system-ui,sans-serif;background:#1a1a2e;color:
 <div id="app">
   <div id="topbar">
     <h1>🚦 Vic Speed Cameras</h1>
-    <input id="search-box" type="text" placeholder="Search suburb or road..." autocomplete="off"/>
+    <input id="search-box" type="text" placeholder="Search by number, road or suburb..." autocomplete="off"/>
     <button id="gps-btn" class="tb-btn" onclick="toggleGPS()">Enable GPS</button>
     <button class="tb-btn" onclick="togglePanel('region-panel')">Regions</button>
     <button class="tb-btn" onclick="openEdits()">My Edits</button>
@@ -77,6 +86,7 @@ html,body{height:100%;font-family:system-ui,sans-serif;background:#1a1a2e;color:
     <label class="tb-btn" style="cursor:pointer">Import<input id="imp" type="file" accept=".json" style="display:none" onchange="importEdits(event)"/></label>
     <button class="tb-btn" onclick="checkUpdates()">Updates</button>
   </div>
+  <div id="search-results"></div>
   <div id="prog-wrap">
     <div id="prog-bar-bg"><div id="prog-bar"></div></div>
     <div id="prog-label">Loading...</div>
@@ -216,11 +226,16 @@ function loadCached(){
 // localStorage/geocode flow only if the bundled data is missing.
 function loadBaked(){
   if(!window.BAKED_CAMS||!window.BAKED_CAMS.length){loadCached();return;}
+  // Sort A→Z (by road, then suburb) so the pin numbers form a tidy index.
+  // [...] copies the array first so we don't reorder the original data.
+  const sorted=[...window.BAKED_CAMS].sort((a,b)=>
+    a[0].localeCompare(b[0])||a[1].localeCompare(b[1])
+  );
   const byRegion={};
-  window.BAKED_CAMS.forEach(t=>{
-    const cam={road:t[0],suburb:t[1],speed:'',lga:'',lat:t[2],lng:t[3]};
-    const rid=t[4]||'other';
-    (byRegion[rid]=byRegion[rid]||[]).push(cam);
+  sorted.forEach((t,i)=>{
+    // i is the position (0,1,2…), so i+1 gives numbers 1,2,3…
+    const cam={num:i+1,road:t[0],suburb:t[1],speed:'',lga:'',lat:t[2],lng:t[3],region:t[4]||'other'};
+    (byRegion[cam.region]=byRegion[cam.region]||[]).push(cam);
     allCams.push(cam);
   });
   Object.keys(byRegion).forEach(rid=>addToMap(byRegion[rid],rid));
@@ -293,14 +308,19 @@ function addToMap(cams,rid){
   });
 }
 
-function makePin(cam,lat,lng,isEd,color,rid){
-  const c=isEd?'#27ae60':color;
-  const icon=L.divIcon({
+// Build a marker icon: a small numbered badge, coloured by region (green when edited).
+// `big` makes a larger highlighted version used while a pin is being dragged.
+function pinIcon(color,num,big){
+  const sz=big?22:16;
+  return L.divIcon({
     className:'',
-    html:`<div style="width:11px;height:11px;border-radius:50%;background:${c};border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.6)"></div>`,
-    iconSize:[11,11],iconAnchor:[5,5]
+    html:`<div style="min-width:${sz}px;height:${sz}px;padding:0 3px;border-radius:${sz/2}px;background:${color};border:${big?'2px solid #fff':'1px solid rgba(255,255,255,.85)'};box-shadow:0 0 4px rgba(0,0,0,.6);color:#fff;font:700 ${big?11:9}px system-ui,sans-serif;line-height:${sz}px;text-align:center">${num||''}</div>`,
+    iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]
   });
-  const m=L.marker([lat,lng],{icon,draggable:false});
+}
+
+function makePin(cam,lat,lng,isEd,color,rid){
+  const m=L.marker([lat,lng],{icon:pinIcon(isEd?'#27ae60':color,cam.num),draggable:false});
   m.bindPopup(popupHTML(cam,isEd),{maxWidth:220});
   m.on('contextmenu',e=>{L.DomEvent.stopPropagation(e);map.closePopup();startEdit(cam,m,rid);});
   return m;
@@ -310,7 +330,7 @@ function popupHTML(cam,isEd){
   const sp=cam.speed?`<div class="pspeed">${cam.speed} km/h</div>`:'';
   const ed=isEd?`<span class="pedited">✓ Edited</span>`:'';
   const k=ck(cam).replace(/'/g,"\\'");
-  return`<div class="ptitle">${cam.road||'Unknown Road'}</div><div class="pinfo">${[cam.suburb,cam.lga].filter(Boolean).join(' · ')}</div>${sp}${ed}<br><button class="pbtn" onclick="window._editKey('${k}')">✏️ Edit location</button>`;
+  return`<div class="ptitle">${cam.num?'#'+cam.num+' · ':''}${cam.road||'Unknown Road'}</div><div class="pinfo">${[cam.suburb,cam.lga].filter(Boolean).join(' · ')}</div>${sp}${ed}<br><button class="pbtn" onclick="window._editKey('${k}')">✏️ Edit location</button>`;
 }
 
 window._editKey=k=>{map.closePopup();const e=mmap[k];if(e)startEdit(e.cam,e.cam._m,e.rid);};
@@ -329,11 +349,7 @@ function refreshPin(cam,rid){
 function startEdit(cam,m,rid){
   if(editMarker)cancelEdit();
   editMarker=m;editCam=cam;editOrigLL=m.getLatLng();editRegionId=rid;
-  m.setIcon(L.divIcon({
-    className:'',
-    html:`<div style="width:18px;height:18px;border-radius:50%;background:#f39c12;border:3px solid #fff;box-shadow:0 0 8px rgba(243,156,18,.8)"></div>`,
-    iconSize:[18,18],iconAnchor:[9,9]
-  }));
+  m.setIcon(pinIcon('#f39c12',cam.num,true));
   m.dragging.enable();
   map.setView(m.getLatLng(),17);
   document.getElementById('edit-info').innerHTML=`<strong style="color:#eee">${cam.road||'Unknown'}</strong><br>${cam.suburb||''}<br><span style="color:#f39c12;font-size:10px">Drag pin to correct position</span>`;
@@ -346,11 +362,7 @@ function saveEdit(){
   edits[ck(editCam)]={lat:ll.lat,lng:ll.lng};
   saveEdits();
   editMarker.dragging.disable();
-  editMarker.setIcon(L.divIcon({
-    className:'',
-    html:`<div style="width:11px;height:11px;border-radius:50%;background:#27ae60;border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.6)"></div>`,
-    iconSize:[11,11],iconAnchor:[5,5]
-  }));
+  editMarker.setIcon(pinIcon('#27ae60',editCam.num));
   editMarker.setPopupContent(popupHTML(editCam,true));
   editMarker=null;editCam=null;editOrigLL=null;editRegionId=null;
   document.getElementById('edit-panel').style.display='none';
@@ -363,11 +375,7 @@ function cancelEdit(){
   editMarker.dragging.disable();
   const ed=edits[ck(editCam)];
   const c=ed?'#27ae60':(REGIONS.find(r=>r.id===editRegionId)||REGIONS[0]).color;
-  editMarker.setIcon(L.divIcon({
-    className:'',
-    html:`<div style="width:11px;height:11px;border-radius:50%;background:${c};border:2px solid rgba(255,255,255,.8);box-shadow:0 0 4px rgba(0,0,0,.6)"></div>`,
-    iconSize:[11,11],iconAnchor:[5,5]
-  }));
+  editMarker.setIcon(pinIcon(c,editCam.num));
   editMarker=null;editCam=null;editOrigLL=null;editRegionId=null;
   document.getElementById('edit-panel').style.display='none';
 }
@@ -403,15 +411,68 @@ function importEdits(e){
 
 // ── Search ─────────────────────────────────────────────────────────────────
 function setupSearch(){
+  const box=document.getElementById('search-box');
+  const res=document.getElementById('search-results');
   let t;
-  document.getElementById('search-box').addEventListener('input',e=>{
-    clearTimeout(t);t=setTimeout(()=>{
-      const q=e.target.value.toLowerCase().trim();
-      if(q.length<2)return;
-      const m=allCams.find(c=>(c.road||'').toLowerCase().includes(q)||(c.suburb||'').toLowerCase().includes(q));
-      if(m&&m.lat){map.setView([m.lat,m.lng],16);setTimeout(()=>m._m&&m._m.openPopup(),300);}
-    },400);
+  // Re-run the search a fraction of a second after typing stops (a "debounce",
+  // so we don't search on every single keystroke).
+  box.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>runSearch(box.value),180);});
+  box.addEventListener('focus',()=>{if(box.value.trim())runSearch(box.value);});
+  // Enter jumps straight to the first result.
+  box.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){const first=res.querySelector('.sr-item');if(first)first.click();}
   });
+  // Click anywhere else to close the dropdown.
+  document.addEventListener('click',e=>{if(e.target!==box&&!res.contains(e.target))res.style.display='none';});
+}
+
+// Escape <, >, & so street names can't break (or inject into) the page.
+function esc(s){return String(s||'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));}
+function regionName(id){const r=REGIONS.find(x=>x.id===id);return r?r.name:'Other';}
+
+function runSearch(q){
+  const res=document.getElementById('search-results');
+  q=(q||'').trim().toLowerCase();
+  if(!q){res.style.display='none';return;}
+  // Digits → match by number; otherwise → match road or suburb text.
+  const byNum=/^\d+$/.test(q);
+  let matches=allCams.filter(c=>byNum
+    ? String(c.num).startsWith(q)
+    : (c.road||'').toLowerCase().includes(q)||(c.suburb||'').toLowerCase().includes(q));
+  matches.sort((a,b)=>a.num-b.num);
+  const total=matches.length;
+  const shown=matches.slice(0,50);
+  if(!total){res.innerHTML='<div class="sr-more">No matches.</div>';res.style.display='block';return;}
+  // Build the list, grouped under region headers (regions in their defined order).
+  let html='';
+  [...REGIONS.map(r=>r.id),'other'].forEach(rid=>{
+    const items=shown.filter(c=>c.region===rid);
+    if(!items.length)return;
+    html+=`<div class="sr-head">${regionName(rid)} (${items.length})</div>`;
+    html+=items.map(c=>
+      `<div class="sr-item" onclick="goToCam(${c.num})">`+
+      `<span class="sr-num">#${c.num}</span>`+
+      `<span><span class="sr-road">${esc(c.road)}</span><br><span class="sr-sub">${esc(c.suburb)}</span></span>`+
+      `</div>`).join('');
+  });
+  if(total>shown.length)html+=`<div class="sr-more">+${total-shown.length} more — keep typing to narrow it down</div>`;
+  res.innerHTML=html;
+  res.style.display='block';
+}
+
+// Fly to a camera by its number and open its popup (un-clustering if needed).
+function goToCam(num){
+  const c=allCams.find(x=>x.num===num);
+  if(!c)return;
+  document.getElementById('search-results').style.display='none';
+  document.getElementById('search-box').blur();
+  const grp=clusters[c.region]||clusters['metro'];
+  if(grp&&grp.zoomToShowLayer&&c._m){
+    grp.zoomToShowLayer(c._m,()=>c._m.openPopup());
+  }else{
+    map.setView([c.lat,c.lng],16);
+    setTimeout(()=>c._m&&c._m.openPopup(),300);
+  }
 }
 
 // ── GPS & HUD ──────────────────────────────────────────────────────────────
