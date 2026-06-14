@@ -182,6 +182,9 @@ const REGIONS=[
 let map,uMarker,uArrow,uCircle,clusters={},allCams=[],edits={},mmap={};
 let editMarker=null,editCam=null,editOrigLL=null,editRegionId=null;
 let gpsId=null,alertDist=300,alertCD={},pendingUrl=null;
+// Temporary measuring pin: the marker itself, the last GPS fix, and the time
+// of the last right-click on the map (used to detect a double right-click).
+let tempMarker=null,lastPos=null,lastRClick=0;
 
 // ── Init ───────────────────────────────────────────────────────────────────
 function init(){
@@ -193,6 +196,7 @@ function init(){
   // catch-all cluster for cameras that fall outside the 10 region bounding boxes
   clusters['other']=L.markerClusterGroup({maxClusterRadius:50,showCoverageOnHover:false}).addTo(map);
   map.on('click',()=>['region-panel','edits-panel','upd-panel'].forEach(id=>document.getElementById(id).style.display='none'));
+  map.on('contextmenu',onMapRightClick);
   try{edits=JSON.parse(localStorage.getItem(EK)||'{}');}catch{edits={};}
   buildRegionPanel();
   setupSearch();
@@ -325,6 +329,46 @@ function refreshPin(cam,rid){
   mmap[ck(cam)]={cam,rid};
 }
 
+// ── Temporary measuring pin ──────────────────────────────────────────────────
+// A blue teardrop, visually distinct from the numbered camera badges.
+function tempIcon(){
+  return L.divIcon({
+    className:'',
+    html:`<div style="width:16px;height:16px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#3498db;border:2px solid #fff;box-shadow:0 0 6px rgba(52,152,219,.9)"></div>`,
+    iconSize:[16,16],iconAnchor:[8,16]
+  });
+}
+
+// Right-click on the map: two within ~0.45s = a double right-click → drop a pin.
+function onMapRightClick(e){
+  if(e.originalEvent)e.originalEvent.preventDefault();
+  const now=Date.now();
+  if(now-lastRClick<450){lastRClick=0;placeTempPin(e.latlng);}
+  else lastRClick=now;
+}
+
+function placeTempPin(latlng){
+  if(tempMarker)map.removeLayer(tempMarker);
+  tempMarker=L.marker(latlng,{icon:tempIcon(),draggable:true,zIndexOffset:2000}).addTo(map);
+  tempMarker.bindPopup('Temporary pin — right-click it to measure from your GPS.',{maxWidth:200});
+  // Right-click the temp pin → measure. stopPropagation keeps it from also
+  // counting as a map right-click.
+  tempMarker.on('contextmenu',ev=>{L.DomEvent.stopPropagation(ev);if(ev.originalEvent)ev.originalEvent.preventDefault();measureTemp();});
+  toast('Temporary pin placed. Right-click it to measure distance from GPS.');
+}
+
+function measureTemp(){
+  if(!tempMarker)return;
+  if(!lastPos){toast('Enable GPS first to measure distance.');return;}
+  const ll=tempMarker.getLatLng();
+  const km=hav(lastPos.lat,lastPos.lng,ll.lat,ll.lng)/1000;
+  const txt=`${km.toFixed(2)} km from your location`;
+  tempMarker.setPopupContent(`<div class="ptitle">📍 Temporary pin</div><div class="pinfo">${txt}</div><br><button class="pbtn" onclick="clearTempPin()">Remove pin</button>`).openPopup();
+  toast(txt);
+}
+
+function clearTempPin(){if(tempMarker){map.removeLayer(tempMarker);tempMarker=null;}}
+
 // ── Pin editing ────────────────────────────────────────────────────────────
 function startEdit(cam,m,rid){
   if(editMarker)cancelEdit();
@@ -425,7 +469,7 @@ function toggleGPS(){
   if(gpsId){
     navigator.geolocation.clearWatch(gpsId);gpsId=null;
     [uMarker,uArrow,uCircle].forEach(l=>{if(l&&map.hasLayer(l))map.removeLayer(l);});
-    uMarker=uArrow=uCircle=null;
+    uMarker=uArrow=uCircle=null;lastPos=null;
     document.getElementById('gps-btn').textContent='Enable GPS';
     document.getElementById('gps-btn').className='tb-btn';
     document.getElementById('hud-spd').textContent='--';
@@ -439,6 +483,7 @@ function toggleGPS(){
 
 function onPos(pos){
   const{latitude:lat,longitude:lng,speed,heading}=pos.coords;
+  lastPos={lat,lng};
   const spd=speed!=null?Math.round(speed*3.6):null;
   document.getElementById('hud-spd').textContent=spd!=null?spd:'--';
   document.getElementById('gps-btn').textContent='GPS Active';
